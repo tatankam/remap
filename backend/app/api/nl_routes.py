@@ -1,5 +1,7 @@
 import json
+import logging
 import os
+import time
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -10,14 +12,125 @@ from pydantic import BaseModel, ValidationError
 from app.api.routes import create_event_map
 from app.models.schemas import RouteRequest
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter()
 
-NL_API_KEY = os.getenv("NL_LLM_API_KEY")
-NL_BASE_URL = os.getenv("NL_LLM_BASE_URL") or "https://openrouter.ai/api/v1"
-NL_MODEL = os.getenv("NL_LLM_MODEL") or "openai/gpt-4o-mini"
 DAILY_QUOTA = int(os.getenv("NL_DAILY_QUOTA", "10"))
 
-# --- Quota in-memory per device ---
+
+# ---------- Providers config (primary + fallback) ----------
+
+def _build_providers() -> list[dict]:
+    providers: list[dict] = []
+    primary_key = os.getenv("NL_LLM_API_KEY")
+    if primary_key:
+        providers.append({
+            "name": "primary",
+            "api_key": primary_key,
+            "base_url": os.getenv("NL_LLM_BASE_URL") or "https://openrouter.ai/api/v1",
+            "model": os.getenv("NL_LLM_MODEL") or "openai/gpt-4o-mini",
+        })
+    fb_key = os.getenv("NL_FALLBACK_API_KEY")
+    if fb_key:
+        providers.append({
+            "name": "fallback",
+            "api_key": fb_key,
+            "base_url": os.getenv("NL_FALLBACK_BASE_URL") or "https://openrouter.ai/api/v1",
+            "model": os.getenv("NL_FALLBACK_MODEL") or "nvidia/nemotron-3.5-lightning:free",
+        })
+    return providers
+
+
+_PROVIDERS = _build_providers()
+
+if not _PROVIDERS:
+    logger.warning("Nessun provider LLM configurato: /nl_search non funzionerà")
+else:
+    logger.info(
+        "LLM providers: %s",
+        " | ".join(f"{p['name']}={p['model']}@{p['base_url']}" for p in _PROVIDERS),
+    )
+
+
+class LLMCallError(Exception):
+    def __init__(self, code: str, detail: str):
+        self.code = code
+        self.detail = detail
+        super().__init__(f"{code}: {detail}")
+
+
+async def _call_llm_with_fallback(
+    messages: list,
+    response_format: dict,
+) -> tuple[str, str, dict]:
+    """
+    Prova i provider in ordine (primary → fallback).
+    Ritorna (provider_name, model_used, message_dict) al primo 200 con content valido.
+    Su 429 / 5xx / errore di rete / risposta malformata passa al successivo.
+    Se tutti falliscono solleva LLMCallError.
+    """
+    last_error: Optional[tuple[str, str]] = None
+
+    for prov in _PROVIDERS:
+        payload = {
+            "model": prov["model"],
+            "messages": messages,
+            "temperature": 0.0,
+            "response_format": response_format,
+        }
+        headers = {
+            "Authorization": f"Bearer {prov['api_key']}",
+            "Content-Type": "application/json",
+        }
+        if "openrouter.ai" in prov["base_url"]:
+            headers["HTTP-Referer"] = "https://remap.freeddns.org"
+            headers["X-Title"] = "ReMap NL"
+
+        try:
+            async with httpx.AsyncClient(timeout=25) as client:
+                r = await client.post(
+                    f"{prov['base_url'].rstrip('/')}/chat/completions",
+                    headers=headers,
+                    json=payload,
+                )
+        except Exception as e:
+            logger.warning("LLM provider=%s unreachable: %s", prov["name"], e)
+            last_error = ("llm_unreachable", f"{prov['name']}: {str(e)[:200]}")
+            continue
+
+        if r.status_code == 200:
+            try:
+                data = r.json()
+                msg = data["choices"][0]["message"]
+                if "content" not in msg or msg["content"] is None:
+                    raise ValueError("message senza content")
+                logger.info("LLM OK provider=%s model=%s", prov["name"], prov["model"])
+                return prov["name"], prov["model"], msg
+            except Exception as e:
+                logger.warning(
+                    "LLM provider=%s risposta malformata: %s | body=%r",
+                    prov["name"], e, r.text[:300],
+                )
+                last_error = ("llm_invalid_json", f"{prov['name']}: {str(e)[:200]}")
+                continue
+
+        if r.status_code == 429:
+            logger.warning("LLM provider=%s rate-limited", prov["name"])
+            last_error = ("llm_rate_limit", f"{prov['name']}: {r.text[:200]}")
+            continue
+
+        logger.warning(
+            "LLM provider=%s HTTP %s: %s", prov["name"], r.status_code, r.text[:200]
+        )
+        last_error = (f"llm_http_{r.status_code}", f"{prov['name']}: {r.text[:200]}")
+
+    code, detail = last_error or ("llm_unreachable", "nessun provider configurato")
+    raise LLMCallError(code, detail)
+
+
+# ---------- Quota in-memory per device ----------
+
 _quota: dict[str, dict] = {}
 
 
@@ -50,9 +163,12 @@ def _consume(device_id: str) -> bool:
     return True
 
 
+# ---------- Request / helpers ----------
+
 class NLRequest(BaseModel):
     sentence: str
     previous_params: Optional[dict] = None
+    debug: bool = False
 
 
 def _system_prompt() -> str:
@@ -88,6 +204,7 @@ Regole:
   - "il 6 gennaio" → startinputdate="2027-01-06T00:00:00Z", endinputdate="2027-01-06T23:59:59Z"
   - "tra il 31/12 e il 6/01" → startinputdate="2026-12-31T00:00:00Z", endinputdate="2027-01-06T23:59:59Z"
   - "questo weekend" → sabato e domenica, NON il venerdì
+  - "domani" → startinputdate = domani 00:00:00Z, endinputdate = domani 23:59:59Z
   - Se manca qualsiasi data → oggi 00:00:00Z e oggi+4 giorni 23:59:59Z
 - Se manca la località: {{"clarification_needed": true, "message": "Per quale città?"}}
 - Se previous_params è presente, aggiorna SOLO i campi menzionati.
@@ -181,9 +298,10 @@ def _norm(raw: dict) -> dict:
     return p
 
 
+# ---------- Endpoints ----------
+
 @router.get("/nl_quota")
 async def nl_quota(x_device_id: str = Header(..., alias="X-Device-Id")):
-    """Stato quota senza consumare. L'app lo chiama all'apertura."""
     return {"quota": _quota_view(x_device_id)}
 
 
@@ -192,9 +310,16 @@ async def nl_search(
     req: NLRequest,
     x_device_id: str = Header(..., alias="X-Device-Id"),
 ):
-    quota = _quota_view(x_device_id)
+    t0 = time.time()
 
-    # 1) Quota esaurita → non chiamare l'LLM
+    if not _PROVIDERS:
+        return {
+            "ok": False,
+            "error": "server_misconfigured",
+            "detail": "Nessun provider LLM configurato (NL_LLM_API_KEY / NL_FALLBACK_API_KEY)",
+            "quota": _quota_view(x_device_id),
+        }
+
     if not _consume(x_device_id):
         return {
             "ok": False,
@@ -202,12 +327,6 @@ async def nl_search(
             "quota": _quota_view(x_device_id),
         }
 
-    if not NL_API_KEY:
-        return {"ok": False, "error": "server_misconfigured",
-                "detail": "NL_LLM_API_KEY non configurata",
-                "quota": _quota_view(x_device_id)}
-
-    # 2) LLM
     user_content = req.sentence
     if req.previous_params:
         user_content = (
@@ -216,83 +335,109 @@ async def nl_search(
             "Restituisci l'oggetto JSON aggiornato."
         )
 
-    llm_payload = {
-        "model": NL_MODEL,
-        "messages": [
-            {"role": "system", "content": _system_prompt()},
-            {"role": "user", "content": user_content},
-        ],
-        "temperature": 0.0,
-        "response_format": {"type": "json_object"},
-    }
-    llm_headers = {
-        "Authorization": f"Bearer {NL_API_KEY}",
-        "Content-Type": "application/json",
-        "HTTP-Referer": "https://remap.freeddns.org",
-        "X-Title": "ReMap NL",
-    }
+    messages = [
+        {"role": "system", "content": _system_prompt()},
+        {"role": "user", "content": user_content},
+    ]
 
     try:
-        async with httpx.AsyncClient(timeout=25) as client:
-            r = await client.post(
-                f"{NL_BASE_URL.rstrip('/')}/chat/completions",
-                headers=llm_headers,
-                json=llm_payload,
-            )
-    except Exception as e:
-        return {"ok": False, "error": "llm_unreachable", "detail": str(e)[:300],
-                "quota": _quota_view(x_device_id)}
+        provider_name, model_used, msg = await _call_llm_with_fallback(
+            messages, {"type": "json_object"}
+        )
+    except LLMCallError as e:
+        return {
+            "ok": False,
+            "error": e.code,
+            "detail": e.detail[:300],
+            "quota": _quota_view(x_device_id),
+        }
 
-    if r.status_code == 429:
-        return {"ok": False, "error": "llm_rate_limit", "detail": r.text[:300],
-                "quota": _quota_view(x_device_id)}
-    if r.status_code != 200:
-        return {"ok": False, "error": f"llm_http_{r.status_code}", "detail": r.text[:300],
-                "quota": _quota_view(x_device_id)}
+    content = msg.get("content") or ""
+    reasoning = msg.get("reasoning")
 
-    # 3) Parse
     try:
-        content = r.json()["choices"][0]["message"]["content"]
         raw = json.loads(_strip_fences(content))
     except Exception as e:
-        return {"ok": False, "error": "llm_invalid_json", "detail": str(e)[:300],
-                "quota": _quota_view(x_device_id)}
+        logger.warning("LLM content non-JSON: %s | content=%r", e, content[:500])
+        return {
+            "ok": False,
+            "error": "llm_invalid_json",
+            "detail": str(e)[:300],
+            "raw_content": content[:500],
+            "quota": _quota_view(x_device_id),
+        }
 
-    # 4) Clarification
+    logger.info("LLM raw → %s", json.dumps(raw, ensure_ascii=False))
+    if reasoning:
+        logger.info("LLM reasoning → %s", reasoning[:2000])
+
+    # clarification
     if raw.get("clarification_needed"):
-        return {"ok": False, "error": "clarification_needed",
-                "message": raw.get("message", "Specifica meglio la richiesta."),
-                "quota": _quota_view(x_device_id)}
+        return {
+            "ok": False,
+            "error": "clarification_needed",
+            "message": raw.get("message", "Specifica meglio la richiesta."),
+            "llm_raw": raw if req.debug else None,
+            "quota": _quota_view(x_device_id),
+        }
 
-    # 5) Normalizza + valida
     params = _norm(raw)
     if not params["origin_address"]:
-        return {"ok": False, "error": "clarification_needed",
-                "message": "Per quale città o luogo vuoi cercare eventi?",
-                "quota": _quota_view(x_device_id)}
+        return {
+            "ok": False,
+            "error": "clarification_needed",
+            "message": "Per quale città o luogo vuoi cercare eventi?",
+            "llm_raw": raw if req.debug else None,
+            "quota": _quota_view(x_device_id),
+        }
 
     try:
         route_req = RouteRequest(**params)
     except ValidationError as e:
-        return {"ok": False, "error": "invalid_params",
-                "detail": e.errors(), "params_norm": params, "params_raw": raw,
-                "quota": _quota_view(x_device_id)}
+        return {
+            "ok": False,
+            "error": "invalid_params",
+            "detail": e.errors(),
+            "params_norm": params,
+            "params_raw": raw,
+            "quota": _quota_view(x_device_id),
+        }
 
-    # 6) Ricerca
     try:
         result = await create_event_map(route_req)
     except HTTPException as e:
-        return {"ok": False, "error": "search_failed", "detail": e.detail,
-                "params": route_req.model_dump(mode="json"),
-                "quota": _quota_view(x_device_id)}
+        return {
+            "ok": False,
+            "error": "search_failed",
+            "detail": e.detail,
+            "params": route_req.model_dump(mode="json"),
+            "quota": _quota_view(x_device_id),
+        }
     except Exception as e:
-        return {"ok": False, "error": "search_failed", "detail": str(e)[:300],
-                "params": route_req.model_dump(mode="json"),
-                "quota": _quota_view(x_device_id)}
+        return {
+            "ok": False,
+            "error": "search_failed",
+            "detail": str(e)[:300],
+            "params": route_req.model_dump(mode="json"),
+            "quota": _quota_view(x_device_id),
+        }
 
-    return {
+    out = {
         "ok": True,
         "params": route_req.model_dump(mode="json"),
         "result": result,
         "quota": _quota_view(x_device_id),
     }
+
+    if req.debug:
+        out["_debug"] = {
+            "provider": provider_name,
+            "model": model_used,
+            "llm_raw": raw,
+            "params_norm": params,
+            "llm_content": content,
+            "llm_reasoning": reasoning,
+            "elapsed_ms": int((time.time() - t0) * 1000),
+        }
+
+    return out
