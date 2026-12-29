@@ -1,0 +1,59 @@
+2026-10-31 14:11:20,290 INFO root 🚀 Logs → /logs/app.log
+2026-10-31 14:11:20,305 INFO root 🚀 Logs → /logs/app.log
+2026-10-31 14:11:20,333 INFO uvicorn.error Started server process [1]
+2026-10-31 14:11:20,333 INFO uvicorn.error Started server process [1]
+2026-10-31 14:11:20,334 INFO uvicorn.error Waiting for application startup.
+2026-10-31 14:11:20,334 INFO uvicorn.error Waiting for application startup.
+2026-10-31 14:11:20,334 INFO uvicorn.error Application startup complete.
+2026-10-31 14:11:20,334 INFO uvicorn.error Application startup complete.
+2026-10-31 14:11:20,335 INFO uvicorn.error Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
+2026-10-31 14:11:20,335 INFO uvicorn.error Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
+2026-10-31 14:26:17,744 INFO uvicorn.error Shutting down
+2026-10-31 14:26:17,783 INFO uvicorn.error Shutting down
+2026-10-31 14:26:17,846 INFO uvicorn.error Waiting for application shutdown.
+2026-10-31 14:26:17,847 INFO uvicorn.error Application shutdown complete.
+2026-10-31 14:26:17,847 INFO uvicorn.error Finished server process [1]
+2026-10-31 14:26:17,883 INFO uvicorn.error Waiting for application shutdown.
+2026-10-31 14:26:17,884 INFO uvicorn.error Application shutdown complete.
+2026-10-31 14:26:17,884 INFO uvicorn.error Finished server process [1]
+2026-10-31 15:00:44,289 INFO root 🚀 Logs → /logs/app.log
+2026-10-31 15:00:44,331 INFO root 🚀 Logs → /logs/app.log
+2026-10-31 15:00:44,344 INFO uvicorn.error Started server process [1]
+2026-10-31 15:00:44,345 INFO uvicorn.error Waiting for application startup.
+2026-10-31 15:00:44,345 INFO uvicorn.error Application startup complete.
+2026-10-31 15:00:44,346 INFO uvicorn.error Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
+2026-10-31 15:00:44,364 INFO uvicorn.error Started server process [1]
+2026-10-31 15:00:44,364 INFO uvicorn.error Waiting for application startup.
+2026-10-31 15:00:44,364 INFO uvicorn.error Application startup complete.
+2026-10-31 15:00:44,366 INFO uvicorn.error Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
+2026-10-31 15:01:00,391 INFO app.services.openroute_service ✅ GEO CACHED (Photon): (11.547883, 45.548831)
+2026-10-31 15:01:00,761 INFO httpx HTTP Request: POST https://bad13d43-afc8-44b5-8b37-2fa1eb4f0236.eu-west-1-0.aws.cloud.qdrant.io:6333/collections/veneto_unpliveneto_events/points/query "HTTP/1.1 200 OK"
+2026-10-31 15:01:00,826 INFO uvicorn.access 192.168.247.65:39434 - "POST /create_map HTTP/1.1" 200
+2026-10-31 15:01:27,948 INFO httpx HTTP Request: POST https://bad13d43-afc8-44b5-8b37-2fa1eb4f0236.eu-west-1-0.aws.cloud.qdrant.io:6333/collections/veneto_unpliveneto_events/points/query "HTTP/1.1 200 OK"
+2026-10-31 15:01:27,959 INFO uvicorn.access 192.168.247.65:39244 - "POST /create_map HTTP/1.1" 200
+2026-10-31 15:02:10,689 INFO app.services.openroute_service ✅ GEO CACHED (Photon): (10.992412, 45.438496)
+2026-10-31 15:02:11,187 INFO app.services.openroute_service ✅ ROUTE CACHED: 532 pts
+2026-10-31 15:02:11,730 INFO httpx HTTP Request: POST https://bad13d43-afc8-44b5-8b37-2fa1eb4f0236.eu-west-1-0.aws.cloud.qdrant.io:6333/collections/veneto_unpliveneto_events/points/query "HTTP/1.1 200 OK"
+2026-10-31 15:02:11,815 INFO uvicorn.access 192.168.247.65:52852 - "POST /create_map HTTP/1.1" 200
+2026-10-31 15:02:17,257 INFO httpx HTTP Request: POST https://bad13d43-afc8-44b5-8b37-2fa1eb4f0236.eu-west-1-0.aws.cloud.qdrant.io:6333/collections/veneto_unpliveneto_events/points/query "HTTP/1.1 200 OK"
+2026-10-31 15:02:17,338 INFO uvicorn.access 192.168.247.65:55594 - "POST /create_map HTTP/1.1" 200
+2026-10-31 15:02:25,743 INFO httpx HTTP Request: POST https://bad13d43-afc8-44b5-8b37-2fa1eb4f0236.eu-west-1-0.aws.cloud.qdrant.io:6333/collections/veneto_unpliveneto_events/points/query "HTTP/1.1 200 OK"
+2026-10-31 15:02:25,819 INFO uvicorn.access 192.168.247.65:44390 - "POST /create_map HTTP/1.1" 200
+2026-10-31 15:02:57,953 INFO httpx HTTP Request: POST https://bad13d43-afc8-44b5-8b37-2fa1eb4f0236.eu-west-1-0.aws.cloud.qdrant.io:6333/collections/veneto_unpliveneto_events/points/query "HTTP/1.1 200 OK"
+2026-10-31 15:02:57,964 INFO uvicorn.access 192.168.247.65:48904 - "POST /create_map HTTP/1.1" 200
+2026-10-31 15:03:15,055 INFO httpx HTTP Request: POST https://bad13d43-afc8-44b5-8b37-2fa1eb4f0236.eu-west-1-0.aws.cloud.qdrant.io:6333/collections/veneto_unpliveneto_events/points/query "HTTP/1.1 200 OK"
+2026-10-31 15:03:15,074 INFO uvicorn.access 192.168.247.65:35868 - "POST /create_map HTTP/1.1" 200
+2026-10-31 15:03:30,710 INFO httpx HTTP Request: POST https://bad13d43-afc8-44b5-8b37-2fa1eb4f0236.eu-west-1-0.aws.cloud.qdrant.io:6333/collections/veneto_unpliveneto_events/points/query "HTTP/1.1 200 OK"
+2026-10-31 15:03:30,720 INFO uvicorn.access 192.168.247.65:53496 - "POST /create_map HTTP/1.1" 200
+2026-10-31 15:03:38,752 INFO httpx HTTP Request: POST https://bad13d43-afc8-44b5-8b37-2fa1eb4f0236.eu-west-1-0.aws.cloud.qdrant.io:6333/collections/veneto_unpliveneto_events/points/query "HTTP/1.1 200 OK"
+2026-10-31 15:03:38,764 INFO uvicorn.access 192.168.247.65:46550 - "POST /create_map HTTP/1.1" 200
+2026-10-31 15:03:46,773 INFO httpx HTTP Request: POST https://bad13d43-afc8-44b5-8b37-2fa1eb4f0236.eu-west-1-0.aws.cloud.qdrant.io:6333/collections/veneto_unpliveneto_events/points/query "HTTP/1.1 200 OK"
+2026-10-31 15:03:46,847 INFO uvicorn.access 192.168.247.65:42452 - "POST /create_map HTTP/1.1" 200
+2026-10-31 15:04:24,803 INFO uvicorn.error Shutting down
+2026-10-31 15:04:24,820 INFO uvicorn.error Shutting down
+2026-10-31 15:04:24,902 INFO uvicorn.error Waiting for application shutdown.
+2026-10-31 15:04:24,903 INFO uvicorn.error Application shutdown complete.
+2026-10-31 15:04:24,903 INFO uvicorn.error Finished server process [1]
+2026-10-31 15:04:24,923 INFO uvicorn.error Waiting for application shutdown.
+2026-10-31 15:04:24,925 INFO uvicorn.error Application shutdown complete.
+2026-10-31 15:04:24,925 INFO uvicorn.error Finished server process [1]

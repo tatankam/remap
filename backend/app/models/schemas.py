@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, model_validator, field_validator
 from datetime import datetime
 from typing import Optional, Literal
 
@@ -13,6 +13,19 @@ class RouteRequest(BaseModel):
     query_text: Optional[str] = Field(default="", example="Music", description="Semantic search text (empty = no text filtering)")
     numevents: Optional[int] = Field(default=100, example=100, description="Maximum number of events to retrieve")
     profile_choice: Optional[ProfileChoice] = Field(default="driving-car", example="cycling-regular", description="Routing profile: 'driving-car', 'cycling-regular', 'foot-walking'")
+
+    @field_validator('numevents', mode='before')
+    @classmethod
+    def _validate_numevents(cls, v):
+        """Qdrant rifiuta limit < 1. Forziamo sempre un intero tra 1 e 500."""
+        try:
+            n = int(v)
+        except (TypeError, ValueError):
+            return 100
+        if n < 1 or n > 500:
+            return 100
+        return n
+
 
     @model_validator(mode='after')
     def validate_mode_logic(self):

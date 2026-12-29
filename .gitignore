@@ -38,3 +38,4 @@ notebooks/04_scraping.ipynb
 notebooks/07_analyzeqdrant.ipynb
 notebooks/08_update_vectors.ipynb
 notebooks/*.json
+docker-compose.override.yml

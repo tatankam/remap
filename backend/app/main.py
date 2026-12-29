@@ -5,6 +5,9 @@ from fastapi import FastAPI
 from fastapi.responses import ORJSONResponse
 from app.api.routes import router
 from fastapi.middleware.cors import CORSMiddleware
+from app.api.nl_routes import router as nl_router
+# ...
+
 
 # Log to ./backend/logs/app.log (works everywhere)
 log_dir = "./logs"
@@ -29,5 +32,6 @@ for name in ("uvicorn", "uvicorn.error", "uvicorn.access", "httpx"):
 app = FastAPI(default_response_class=ORJSONResponse)
 app.include_router(router)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+app.include_router(nl_router)
 
 logging.info(f"🚀 Logs → {os.path.abspath(log_file)}")
