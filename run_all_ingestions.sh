@@ -26,16 +26,16 @@ echo "[$(date)] 📡 Starting Lombardia..." >> "$LOG_FILE"
 ./ingestlomb.sh >> "$LOG_FILE" 2>&1
 
 # 3. Ticketmaster IT
-echo "[$(date)] 📡 Starting Ticketmaster IT..." >> "$LOG_FILE"
-./ingestticketmaster.sh IT >> "$LOG_FILE" 2>&1
+#echo "[$(date)] 📡 Starting Ticketmaster IT..." >> "$LOG_FILE"
+#./ingestticketmaster.sh IT >> "$LOG_FILE" 2>&1
 
 # 4. Ticketmaster CA
-echo "[$(date)] 📡 Starting Ticketmaster CA..." >> "$LOG_FILE"
-./ingestticketmaster.sh CA >> "$LOG_FILE" 2>&1
+#echo "[$(date)] 📡 Starting Ticketmaster CA..." >> "$LOG_FILE"
+#./ingestticketmaster.sh CA >> "$LOG_FILE" 2>&1
 
 # 5. Ticketmaster US
-echo "[$(date)] 📡 Starting Ticketmaster US..." >> "$LOG_FILE"
-./ingestticketmaster.sh US >> "$LOG_FILE" 2>&1
+#echo "[$(date)] 📡 Starting Ticketmaster US..." >> "$LOG_FILE"
+#./ingestticketmaster.sh US >> "$LOG_FILE" 2>&1
 
 # 6. Feratel
 echo "[$(date)] 📡 Starting Feratel..." >> "$LOG_FILE"
