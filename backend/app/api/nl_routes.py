@@ -64,12 +64,6 @@ async def _call_llm_with_fallback(
     messages: list,
     response_format: dict,
 ) -> tuple[str, str, dict]:
-    """
-    Prova i provider in ordine (primary → fallback).
-    Ritorna (provider_name, model_used, message_dict) al primo 200 con content valido.
-    Su 429 / 5xx / errore di rete / risposta malformata passa al successivo.
-    Se tutti falliscono solleva LLMCallError.
-    """
     last_error: Optional[tuple[str, str]] = None
 
     for prov in _PROVIDERS:
@@ -180,20 +174,49 @@ class NLRequest(BaseModel):
     debug: bool = False
 
 
+_PLACEHOLDERS = {
+    "attuale", "posizione attuale", "posizione", "posizione corrente",
+    "current", "current location", "current position", "location",
+    "my location", "my position", "near me", "me",
+    "vicino a me", "intorno a me", "qui", "here", "dove sono",
+}
+
+
+def _clean_place(v) -> Optional[str]:
+    if not isinstance(v, str):
+        return None
+    s = v.strip()
+    if not s:
+        return None
+    if s.lower() in _PLACEHOLDERS:
+        return None
+    return s
+
+
 def _system_prompt(location_hint: Optional[str] = None) -> str:
     today = datetime.now(timezone.utc).date().isoformat()
-    hint_rules = ""
+
     if location_hint:
         hint_rules = f"""
-- Posizione attuale dell'utente: {location_hint}
-  - Se la frase NON nomina una località (es. "vicino a me", "intorno a me",
-    "nel raggio di 10 km", "eventi questo weekend", "concerti") usa
-    "{location_hint}" come origin_address (destination_address = null).
-  - Se la frase nomina una località (es. "a Vicenza", "da Vicenza a Verona")
-    IGNORA la posizione attuale e usa la località nominata.
-  - In questo caso NON rispondere con clarification_needed se manca la città:
-    la posizione attuale la sostituisce.
+- Posizione fornita dal dispositivo: {location_hint}
+  - Se la frase non nomina alcuna località (es. "vicino a me", "intorno a me",
+    "nel raggio di 10 km", "eventi questo weekend", "concerti") →
+    origin_address = "{location_hint}", destination_address = null.
+  - Se la frase nomina SOLO una destinazione (es. "voglio andare a Jesolo",
+    "fino a Jesolo in bicicletta", "verso Verona") →
+    destination_address = Jesolo (o la città nominata),
+    origin_address = "{location_hint}" (route mode), profile in base al mezzo.
+  - Se la frase nomina sia partenza che destinazione (es. "da Vicenza a Verona")
+    → usa quelle, ignora la posizione fornita.
+  - Se la frase nomina solo l'origine e manca la destinazione → point mode con
+    origin_address = città nominata.
 """
+    else:
+        hint_rules = """
+- Se manca la località di partenza →
+  {"clarification_needed": true, "message": "Per quale città?"}
+"""
+
     return f"""Sei un estrattore di parametri per ReMap, un servizio di ricerca eventi.
 Restituisci SOLO un oggetto JSON valido, nessun testo extra, nessun markdown.
 
@@ -212,24 +235,30 @@ Schema:
 Oggi è {today} (UTC).
 
 Regole:
-- "intorno a X", "vicino a X", "a X" senza seconda città → destination_address = null
+- "intorno a X", "vicino a X", "a X" senza seconda città → origin=X, destination=null
 - "da X a Y", "lungo il percorso X-Y", "tra X e Y" → origin=X, destination=Y
+- Frasi con SOLO destinazione ("voglio andare a Y", "fino a Y", "verso Y") →
+  destination=Y, origin vuoto (se non c'è posizione del dispositivo).
 - buffer_distance: raggio in km. Se non specificato → 30. Se "entro N km" → N.
-- profile_choice: "in bici" → cycling-regular; "a piedi" → foot-walking; altrimenti driving-car.
+- profile_choice: "in bici"/"in bicicletta" → cycling-regular; "a piedi" →
+  foot-walking; altrimenti driving-car.
 - numevents: SEMPRE intero >= 1. Se l'utente non specifica un numero, usa 100 (NON 10).
-- query_text: SOLO parole chiave tematiche specifiche ("concerto", "mostra", "Natale",
-  "Capodanno", "jazz", "mercato", "teatro"). NON mettere MAI parole generiche come
-  "eventi", "cose da fare", "bici", "weekend", il nome della città, o il mezzo di
-  trasporto. Se non ci sono temi specifici → query_text = "".
+- query_text: SOLO parole chiave tematiche specifiche ("concerto", "mostra",
+  "Natale", "Capodanno", "jazz", "mercato", "teatro"). NON mettere MAI parole
+  generiche come "eventi", "cose da fare", "bici", "weekend", il nome della città,
+  o il mezzo di trasporto. Se non ci sono temi specifici → query_text = "".
 - Date: ISO 8601 UTC con suffisso Z.
   - "il 6 gennaio" → startinputdate="2027-01-06T00:00:00Z", endinputdate="2027-01-06T23:59:59Z"
   - "tra il 31/12 e il 6/01" → startinputdate="2026-12-31T00:00:00Z", endinputdate="2027-01-06T23:59:59Z"
   - "questo weekend" → sabato e domenica, NON il venerdì
   - "domani" → startinputdate = domani 00:00:00Z, endinputdate = domani 23:59:59Z
   - Se manca qualsiasi data → oggi 00:00:00Z e oggi+4 giorni 23:59:59Z
-- Se previous_params è presente, aggiorna SOLO i campi menzionati.{hint_rules}
-- Se manca la località e non è presente una posizione attuale dell'utente:
-  {{"clarification_needed": true, "message": "Per quale città?"}}
+- Se previous_params è presente, aggiorna SOLO i campi menzionati.
+- NON usare MAI come origin_address o destination_address parole segnaposto come
+  "attuale", "posizione attuale", "current", "current location", "my location",
+  "qui", "here", "me", "near me", "vicino a me", "intorno a me", "dove sono".
+  Se l'utente non nomina una città, lascia il campo vuoto.
+{hint_rules}
 """
 
 
@@ -267,13 +296,10 @@ def _parse_iso(s: str) -> datetime:
 def _norm(raw: dict) -> dict:
     p = dict(raw)
 
-    origin = (p.get("origin_address") or "").strip() if isinstance(p.get("origin_address"), str) else ""
+    origin = _clean_place(p.get("origin_address")) or ""
     p["origin_address"] = origin
 
-    dest = p.get("destination_address")
-    dest = dest.strip() if isinstance(dest, str) else None
-    if dest == "":
-        dest = None
+    dest = _clean_place(p.get("destination_address"))
     if dest and origin and dest.casefold() == origin.casefold():
         dest = None
     p["destination_address"] = dest
@@ -349,8 +375,6 @@ async def nl_search(
             "quota": _quota_view(x_device_id),
         }
 
-    # Hint posizione: stringa già "Città, Paese" inviata dal client SOLO su tap
-    # esplicito ("Usa la mia posizione"). Sanitizziamo per sicurezza.
     location_hint = (req.user_location_hint or "").strip().replace("\n", " ")[:120] or None
 
     user_content = req.sentence
@@ -397,7 +421,6 @@ async def nl_search(
     if reasoning:
         logger.info("LLM reasoning → %s", reasoning[:2000])
 
-    # clarification (rimborso: la ricerca non è stata eseguita)
     if raw.get("clarification_needed"):
         _refund(x_device_id)
         return {
