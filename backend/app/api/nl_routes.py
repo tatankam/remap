@@ -163,16 +163,37 @@ def _consume(device_id: str) -> bool:
     return True
 
 
+def _refund(device_id: str) -> None:
+    """Rimborsa 1 quota (usato quando la risposta è clarification_needed)."""
+    today = _today()
+    e = _quota.get(device_id)
+    if e and e["date"] == today and e["used"] > 0:
+        e["used"] -= 1
+
+
 # ---------- Request / helpers ----------
 
 class NLRequest(BaseModel):
     sentence: str
     previous_params: Optional[dict] = None
+    user_location_hint: Optional[str] = None
     debug: bool = False
 
 
-def _system_prompt() -> str:
+def _system_prompt(location_hint: Optional[str] = None) -> str:
     today = datetime.now(timezone.utc).date().isoformat()
+    hint_rules = ""
+    if location_hint:
+        hint_rules = f"""
+- Posizione attuale dell'utente: {location_hint}
+  - Se la frase NON nomina una località (es. "vicino a me", "intorno a me",
+    "nel raggio di 10 km", "eventi questo weekend", "concerti") usa
+    "{location_hint}" come origin_address (destination_address = null).
+  - Se la frase nomina una località (es. "a Vicenza", "da Vicenza a Verona")
+    IGNORA la posizione attuale e usa la località nominata.
+  - In questo caso NON rispondere con clarification_needed se manca la città:
+    la posizione attuale la sostituisce.
+"""
     return f"""Sei un estrattore di parametri per ReMap, un servizio di ricerca eventi.
 Restituisci SOLO un oggetto JSON valido, nessun testo extra, nessun markdown.
 
@@ -206,8 +227,9 @@ Regole:
   - "questo weekend" → sabato e domenica, NON il venerdì
   - "domani" → startinputdate = domani 00:00:00Z, endinputdate = domani 23:59:59Z
   - Se manca qualsiasi data → oggi 00:00:00Z e oggi+4 giorni 23:59:59Z
-- Se manca la località: {{"clarification_needed": true, "message": "Per quale città?"}}
-- Se previous_params è presente, aggiorna SOLO i campi menzionati.
+- Se previous_params è presente, aggiorna SOLO i campi menzionati.{hint_rules}
+- Se manca la località e non è presente una posizione attuale dell'utente:
+  {{"clarification_needed": true, "message": "Per quale città?"}}
 """
 
 
@@ -327,6 +349,10 @@ async def nl_search(
             "quota": _quota_view(x_device_id),
         }
 
+    # Hint posizione: stringa già "Città, Paese" inviata dal client SOLO su tap
+    # esplicito ("Usa la mia posizione"). Sanitizziamo per sicurezza.
+    location_hint = (req.user_location_hint or "").strip().replace("\n", " ")[:120] or None
+
     user_content = req.sentence
     if req.previous_params:
         user_content = (
@@ -336,7 +362,7 @@ async def nl_search(
         )
 
     messages = [
-        {"role": "system", "content": _system_prompt()},
+        {"role": "system", "content": _system_prompt(location_hint)},
         {"role": "user", "content": user_content},
     ]
 
@@ -371,8 +397,9 @@ async def nl_search(
     if reasoning:
         logger.info("LLM reasoning → %s", reasoning[:2000])
 
-    # clarification
+    # clarification (rimborso: la ricerca non è stata eseguita)
     if raw.get("clarification_needed"):
+        _refund(x_device_id)
         return {
             "ok": False,
             "error": "clarification_needed",
@@ -383,6 +410,7 @@ async def nl_search(
 
     params = _norm(raw)
     if not params["origin_address"]:
+        _refund(x_device_id)
         return {
             "ok": False,
             "error": "clarification_needed",
@@ -438,6 +466,7 @@ async def nl_search(
             "llm_content": content,
             "llm_reasoning": reasoning,
             "elapsed_ms": int((time.time() - t0) * 1000),
+            "location_hint": location_hint,
         }
 
     return out
